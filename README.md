@@ -24,11 +24,14 @@ You see the whole market at once and for each name whether real money is behind 
 <table>
   <tr>
     <td width="66%"><img src="docs/board-crypto.webp" alt="Crypto perpetuals, dark theme"></td>
-    <td width="34%"><img src="docs/phone.webp" alt="The board on a phone"></td>
+    <td width="34%" rowspan="2"><img src="docs/phone.webp" alt="The board on a phone"></td>
+  </tr>
+  <tr>
+    <td width="66%"><img src="docs/board-forex.webp" alt="Forex pairs over the last 4 hours, dark theme"></td>
   </tr>
 </table>
 
-<sub>Screenshots from real sessions on 23 November 2026: US stocks mid-session, crypto perpetuals from Gate.io.</sub>
+<sub>Screenshots from real sessions: US stocks mid-session and crypto perpetuals from Gate.io on 23 November 2026; forex pairs over the last 4 hours, in the Tokyo session on 4 December 2026.</sub>
 
 ## What it is
 
