@@ -29,9 +29,12 @@ You see the whole market at once and for each name whether real money is behind 
   <tr>
     <td width="66%"><img src="docs/board-forex.webp" alt="Forex pairs over the last 4 hours, dark theme"></td>
   </tr>
+  <tr>
+    <td colspan="2"><img src="docs/board-commodities.webp" alt="Commodity futures since the previous settlement, dark theme"></td>
+  </tr>
 </table>
 
-<sub>Screenshots from real sessions: US stocks mid-session and crypto perpetuals from Gate.io on 23 November 2026; forex pairs over the last 4 hours, in the Tokyo session on 4 December 2026.</sub>
+<sub>Screenshots from real sessions: US stocks mid-session and crypto perpetuals from Gate.io on 23 November 2026; forex pairs over the last 4 hours, in the Tokyo session on 4 December 2026; commodity futures since the previous settlement, in the Asian hours of the same day (coffee, sugar, cocoa and livestock had not opened yet).</sub>
 
 ## What it is
 
