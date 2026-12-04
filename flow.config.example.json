@@ -34,5 +34,10 @@
     "enabled": true,
     "refreshMinutes": 2,
     "positioning": true
+  },
+  "commodities": {
+    "enabled": true,
+    "refreshMinutes": 2,
+    "positioning": true
   }
 }

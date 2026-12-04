@@ -1,5 +1,6 @@
-import type { AssetSeries, Candle, FxPositioning, MarketData, MarketId, StrikeRow } from '../data/types';
+import type { AssetSeries, Candle, FxPositioning, ManagedMoney, MarketData, MarketId, StrikeRow } from '../data/types';
 import { sectorLabel } from '../data/universe';
+import { COMMODITY_BY_SYMBOL } from '../data/commodities';
 
 /**
  * The flow model: every asset read over a window, sorted onto a side (bullish,
@@ -20,6 +21,12 @@ import { sectorLabel } from '../data/universe';
  * hedge funds positioned the same way (the CFTC's weekly report), whether the
  * dollar agrees (for pairs that contain it), and whether the base currency is
  * moving the same way across its pairs. Levels are volume shelves.
+ *
+ * Commodities are futures, so they read build-up from their own volume against
+ * its usual pace for the time of the CME day (no free source has intraday open
+ * interest). The other checks ask whether managed money positioned the same way
+ * (the CFTC's weekly report), whether the dollar moved the other way (commodities
+ * are priced in dollars), and whether the sector agrees. Levels are volume shelves.
  */
 
 export type WindowId = '24h' | '4h' | '1h' | 'day' | '15m';
@@ -52,6 +59,12 @@ export const WINDOWS: Record<MarketId, WindowDef[]> = {
     { id: '4h', label: '4h', minutes: 240, floor: 0.08, confirm: '1h', scope: 'over the last 4 hours' },
     { id: '1h', label: '1h', minutes: 60, floor: 0.04, confirm: '15m', scope: 'over the last hour' },
   ],
+  // Commodity futures move about half as much as coins, so the floors are half as wide.
+  commodities: [
+    { id: 'day', label: 'Day', minutes: null, floor: 0.5, confirm: '1h', scope: 'since the previous settlement' },
+    { id: '4h', label: '4h', minutes: 240, floor: 0.25, confirm: '1h', scope: 'over the last 4 hours' },
+    { id: '1h', label: '1h', minutes: 60, floor: 0.12, confirm: '15m', scope: 'over the last hour' },
+  ],
 };
 
 /** Windows used only as the "shorter window agrees" check, not offered on the board. */
@@ -59,6 +72,7 @@ const CHECK_ONLY: Record<MarketId, WindowDef[]> = {
   crypto: [{ id: '15m', label: '15m', minutes: 15, floor: 0.12, confirm: '1h', scope: 'over the last 15 minutes' }],
   us: [],
   forex: [{ id: '15m', label: '15m', minutes: 15, floor: 0.02, confirm: '1h', scope: 'over the last 15 minutes' }],
+  commodities: [{ id: '15m', label: '15m', minutes: 15, floor: 0.06, confirm: '1h', scope: 'over the last 15 minutes' }],
 };
 
 export const windowDef = (market: MarketId, id: WindowId): WindowDef =>
@@ -66,7 +80,7 @@ export const windowDef = (market: MarketId, id: WindowId): WindowDef =>
 
 export type BuildUpCode =
   | 'LONG_BUILD' | 'SHORT_COVER' | 'SHORT_BUILD' | 'LONG_UNWIND' // crypto, from OI
-  | 'ACCUMULATION' | 'DRIFT_UP' | 'DISTRIBUTION' | 'DRIFT_DOWN' // US and forex, from relative volume
+  | 'ACCUMULATION' | 'DRIFT_UP' | 'DISTRIBUTION' | 'DRIFT_DOWN' // US, forex and commodities, from relative volume
   | 'NEUTRAL';
 
 export interface BuildUp {
@@ -158,6 +172,8 @@ export interface FlowAsset {
   decimals: number | null;
   /** Forex only: where participation is read from and how hedge funds are positioned. */
   fx: FxReading | null;
+  /** Commodities only: the contract read, its traded value and how managed money is positioned. */
+  futures: FuturesReading | null;
 }
 
 export interface FxReading {
@@ -166,6 +182,15 @@ export interface FxReading {
   /** CME futures traded over the window, in US dollars. */
   volumeUsd: number | null;
   positioning: FxPositioning | null;
+}
+
+export interface FuturesReading {
+  /** The contract month the price is read from (GCG27) and its exchange (COMEX). */
+  contract: string | null;
+  venue: string | null;
+  /** Futures traded over the window, in US dollars (contracts × price × contract size). */
+  volumeUsd: number | null;
+  managedMoney: ManagedMoney | null;
 }
 
 export interface FlowSector {
@@ -449,7 +474,7 @@ export function buildFlow(data: MarketData, windowId: WindowId, opts: { symbols?
       const b = series.oi[series.oi.length - 1].oi;
       if (a && a > 0) oiChangePct = pctOf(b, a);
     }
-    const rvol = data.market === 'crypto' ? null : relativeVolume(series, slice.candles, data.session?.open, data.market === 'forex');
+    const rvol = data.market === 'crypto' ? null : relativeVolume(series, slice.candles, data.session?.open, data.market === 'forex' || data.market === 'commodities');
     let takerBuyShare: number | null = null;
     const vol = slice.candles.reduce((s, c) => s + c.v, 0);
     // Taker split over the bars that carry it, when they cover most of the window.
@@ -460,9 +485,10 @@ export function buildFlow(data: MarketData, windowId: WindowId, opts: { symbols?
     raws.push({ series, slice, changePct, side, confirmPct, oiChangePct, rvol, takerBuyShare, buildUp });
   }
 
-  // Sectors: the median move of their members.
+  // Sectors: the median move of their members. The commodities benchmark (the dollar index) is not a commodity, so it has none.
   const bySector = new Map<string, Raw[]>();
   for (const r of raws) {
+    if (data.market === 'commodities' && r.series.symbol === data.benchmark) continue;
     const list = bySector.get(r.series.sector) ?? [];
     list.push(r);
     bySector.set(r.series.sector, list);
@@ -490,6 +516,7 @@ export function buildFlow(data: MarketData, windowId: WindowId, opts: { symbols?
     const sectorUsable = sector && sector.symbols.length >= 3;
     const cp = cpRatio(series);
     const forex = data.market === 'forex';
+    const commodity = data.market === 'commodities';
     const checks: Check[] = [];
 
     // 1. Participation moved with price
@@ -504,6 +531,12 @@ export function buildFlow(data: MarketData, windowId: WindowId, opts: { symbols?
         id: 'fresh', label: 'Heavy futures volume behind the move',
         pass: r.rvol == null ? null : r.rvol >= 1,
         note: r.rvol == null ? 'no futures volume to compare with' : `CME ${listWords(series.volumeFrom ?? [])} futures volume at ${r.rvol.toFixed(2)}× its usual pace for this time of day`,
+      });
+    } else if (commodity) {
+      checks.push({
+        id: 'fresh', label: 'Heavy futures volume behind the move',
+        pass: r.rvol == null ? null : r.rvol >= 1,
+        note: r.rvol == null ? (isBenchmark ? 'the dollar index has no volume of its own' : 'no volume history to compare with') : `${series.contract ?? 'futures'} volume at ${r.rvol.toFixed(2)}× its usual pace for this time of day`,
       });
     } else {
       checks.push({
@@ -536,6 +569,16 @@ export function buildFlow(data: MarketData, windowId: WindowId, opts: { symbols?
           ? 'no CFTC positioning report for this pair'
           : `CFTC, week to ${shortDate(pos.weekTo)}: hedge funds' net ${pos.legs.map(l => `${l.currency} ${fmtPct(l.netChangePct, 1)}`).join(', ')} of open interest`,
       });
+    } else if (commodity) {
+      // Managed money: hedge funds, CTAs and commodity pools. Weekly and about a week old, like forex.
+      const mm = series.managedMoney;
+      checks.push({
+        id: 'flow', label: 'Managed money positioned the same way',
+        pass: mm == null ? null : sign(mm.netChangePct) !== 0 && (mm.netChangePct > 0) === (dir === 'bullish'),
+        note: mm == null
+          ? isBenchmark ? 'not in the commodities report' : COMMODITY_BY_SYMBOL[series.symbol]?.cftcNote ?? 'no CFTC positioning report for this market'
+          : `CFTC, week to ${shortDate(mm.weekTo)}: managed money's net position ${fmtPct(mm.netChangePct, 1)} of open interest (now net ${mm.netPct >= 0 ? 'long' : 'short'} ${Math.abs(mm.netPct).toFixed(0)}%)`,
+      });
     } else {
       checks.push({
         id: 'flow', label: 'Options traders lean the same way',
@@ -546,16 +589,16 @@ export function buildFlow(data: MarketData, windowId: WindowId, opts: { symbols?
     // 4. The benchmark agrees. A forex pair can move against the dollar index (EURUSD) or have no dollar in it (EURJPY).
     const beta = series.benchmarkBeta ?? 1;
     checks.push({
-      id: 'market', label: forex ? 'The dollar (DXY) agrees' : `${data.benchmark} moves the same way`,
+      id: 'market', label: forex || commodity ? 'The dollar (DXY) agrees' : `${data.benchmark} moves the same way`,
       pass: isBenchmark || !bench || beta === 0 ? null : sign(bench.changePct, 1e-6) !== 0 && (bench.changePct * beta > 0) === (dir === 'bullish'),
-      note: isBenchmark ? `this is the benchmark` : !bench ? `${data.benchmark} is not on the board` : beta === 0 ? 'no US dollar in this pair'
-        : `${data.benchmark} ${fmtPct(bench.changePct)} ${win.scope}${beta < 0 ? ' (this pair rises when the dollar falls)' : ''}`,
+      note: isBenchmark ? `this is the benchmark` : !bench ? `${data.benchmark} is not on the board` : beta === 0 ? (commodity ? 'a mostly US market: the dollar says little' : 'no US dollar in this pair')
+        : `${data.benchmark} ${fmtPct(bench.changePct)} ${win.scope}${beta < 0 ? (commodity ? ' (priced in dollars, commodities tend to rise as the dollar falls)' : ' (this pair rises when the dollar falls)') : ''}`,
     });
     // 5. The sector agrees. Forex sectors are base currencies: is the move that currency's, across its pairs?
     checks.push({
       id: 'sector', label: forex ? `${series.sector} agrees across its pairs` : 'The sector agrees',
       pass: !sectorUsable ? null : sector!.lean === dir,
-      note: !sectorUsable ? (forex ? `too few ${series.sector} pairs on the board to say` : 'too few names in the sector to say')
+      note: !sectorUsable ? (forex ? `too few ${series.sector} pairs on the board to say` : commodity ? (isBenchmark ? 'the benchmark, not a commodity' : `too few ${(sector?.label ?? 'names in the sector').toLowerCase()} on the board to say`) : 'too few names in the sector to say')
         : `${forex ? `${series.sector} pairs` : sector!.label} median ${fmtPct(sector!.changePct)}`,
     });
 
@@ -570,6 +613,14 @@ export function buildFlow(data: MarketData, windowId: WindowId, opts: { symbols?
           volumeFrom: series.volumeFrom ?? [],
           volumeUsd: series.volumeFrom?.length ? slice.candles.filter(c => series.volumeUntil == null || c.t + BAR <= series.volumeUntil).reduce((s, c) => s + c.v, 0) : null,
           positioning: series.positioning ?? null,
+        }
+      : null;
+    const futures: FuturesReading | null = commodity
+      ? {
+          contract: series.contract ?? null,
+          venue: series.venue ?? null,
+          volumeUsd: series.multiplier ? slice.candles.reduce((s, c) => s + c.v * c.c * series.multiplier!, 0) : null,
+          managedMoney: series.managedMoney ?? null,
         }
       : null;
 
@@ -603,6 +654,7 @@ export function buildFlow(data: MarketData, windowId: WindowId, opts: { symbols?
       isBenchmark,
       decimals: series.decimals ?? null,
       fx,
+      futures,
     };
   });
 
@@ -629,8 +681,8 @@ export function buildFlow(data: MarketData, windowId: WindowId, opts: { symbols?
     window: win,
     asOf: data.asOf,
     start,
-    // The day window spans the whole session (US) or FX day (forex), so the lines grow across it.
-    end: data.session && (data.market === 'us' || (data.market === 'forex' && win.minutes == null)) ? Math.max(data.session.close, data.asOf) : data.asOf,
+    // The day window spans the whole session (US), FX day (forex) or CME day (commodities), so the lines grow across it.
+    end: data.session && (data.market === 'us' || ((data.market === 'forex' || data.market === 'commodities') && win.minutes == null)) ? Math.max(data.session.close, data.asOf) : data.asOf,
     source: data.source,
     live: data.live,
     note: data.note,

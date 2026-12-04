@@ -5,6 +5,7 @@ import type { MarketData, MarketId } from '../data/types';
  * (price × volume), so "Top 50" is always the 50 busiest stocks of the session.
  * Crypto lists follow the venue's 24h volume ranking. Forex lists are fixed
  * groups: the majors, the G10 with their crosses, and a few emerging currencies.
+ * Commodities: the major contracts of each kind, or all of them.
  */
 export type UniverseId = 'top50' | 'top100' | 'sp500' | 'all' | 'top20' | 'top40' | 'top80' | 'majors' | 'g10';
 
@@ -31,9 +32,13 @@ export const UNIVERSES: Record<MarketId, UniverseDef[]> = {
     { id: 'g10', label: 'Majors + crosses', hint: 'the majors and every cross between them' },
     { id: 'all', label: 'All', hint: 'adds the Mexican peso, Brazilian real and South African rand' },
   ],
+  commodities: [
+    { id: 'majors', label: 'Majors', hint: 'gold, silver, copper, WTI, Brent, natural gas, corn, wheat and soybeans, with the dollar index' },
+    { id: 'all', label: 'All', hint: 'adds platinum, palladium, fuels, soybean products, softs and livestock' },
+  ],
 };
 
-export const DEFAULT_UNIVERSE: Record<MarketId, UniverseId> = { us: 'sp500', crypto: 'top40', forex: 'g10' };
+export const DEFAULT_UNIVERSE: Record<MarketId, UniverseId> = { us: 'sp500', crypto: 'top40', forex: 'g10', commodities: 'all' };
 
 export const universeDef = (market: MarketId, id: string | null | undefined): UniverseDef =>
   UNIVERSES[market].find(u => u.id === id) ?? UNIVERSES[market].find(u => u.id === DEFAULT_UNIVERSE[market])!;

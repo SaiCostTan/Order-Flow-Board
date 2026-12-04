@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { MarketData, MarketId } from '../src/data/types';
-import { demoCrypto, demoForex, demoUs } from '../src/data/demo';
+import { demoCommodities, demoCrypto, demoForex, demoUs } from '../src/data/demo';
 import { buildFlow, type Flow, type WindowId } from '../src/model/flow';
 import { selectUniverse, universeDef, type UniverseId } from '../src/model/universe';
 import type { FlowConfig } from './config';
+import { CommoditiesEngine, type CommoditiesStatus } from './commodities/engine';
 import { CryptoEngine } from './crypto/engine';
 import { ForexEngine, type ForexStatus } from './forex/engine';
 import { UsEngine, type UsStatus } from './us/engine';
@@ -33,17 +34,18 @@ export interface MarketStatus {
   lastRefresh?: number | null;
   nextRefresh?: number | null;
   optionsLoaded?: number;
-  /** Forex: the week of the CFTC positioning report in use. */
+  /** Forex and commodities: the week of the CFTC positioning report in use. */
   positioningWeek?: string | null;
 }
 
 const DEMO_TICK = 30_000;
-const MARKET_WORDS: Record<MarketId, string> = { us: 'US', crypto: 'crypto', forex: 'forex' };
+const MARKET_WORDS: Record<MarketId, string> = { us: 'US', crypto: 'crypto', forex: 'forex', commodities: 'commodities' };
 
 export class Store {
   readonly us: UsEngine | null = null;
   readonly crypto: CryptoEngine | null = null;
   readonly forex: ForexEngine | null = null;
+  readonly commodities: CommoditiesEngine | null = null;
   private files: Partial<Record<MarketId, MarketData>> = {};
   private flows = new Map<string, Flow>();
 
@@ -67,8 +69,11 @@ export class Store {
       if (cfg.forex.enabled && !cfg.forexFile) {
         this.forex = new ForexEngine({ refreshMinutes: cfg.forex.refreshMinutes, positioning: cfg.forex.positioning, concurrency: cfg.forex.concurrency, log });
       }
+      if (cfg.commodities.enabled && !cfg.commoditiesFile) {
+        this.commodities = new CommoditiesEngine({ refreshMinutes: cfg.commodities.refreshMinutes, positioning: cfg.commodities.positioning, concurrency: cfg.commodities.concurrency, log });
+      }
     }
-    for (const [market, file] of [['us', cfg.usFile], ['crypto', cfg.cryptoFile], ['forex', cfg.forexFile]] as const) {
+    for (const [market, file] of [['us', cfg.usFile], ['crypto', cfg.cryptoFile], ['forex', cfg.forexFile], ['commodities', cfg.commoditiesFile]] as const) {
       if (file) this.files[market] = JSON.parse(readFileSync(file, 'utf8')) as MarketData;
     }
   }
@@ -78,6 +83,7 @@ export class Store {
       this.us?.start(),
       this.crypto?.start().catch(e => this.log(`Crypto: ${e}`)),
       this.forex?.start().catch(e => this.log(`Forex: ${e}`)),
+      this.commodities?.start().catch(e => this.log(`Commodities: ${e}`)),
     ]);
   }
 
@@ -85,6 +91,7 @@ export class Store {
     this.us?.stop();
     this.crypto?.stop();
     this.forex?.stop();
+    this.commodities?.stop();
   }
 
   snapshot(market: MarketId, now = Date.now()): MarketSnapshot {
@@ -95,7 +102,7 @@ export class Store {
     if (file) return { data: file, version: 'file', status: { mode: 'file', phase: 'ready', message: null, source: file.source, marketOpen: file.marketOpen, sessionDate: file.sessionDate } };
     if (this.cfg.demo) {
       const tick = Math.floor(now / DEMO_TICK) * DEMO_TICK;
-      const data = market === 'us' ? demoUs(tick) : market === 'forex' ? demoForex(tick) : demoCrypto(tick, 60);
+      const data = market === 'us' ? demoUs(tick) : market === 'forex' ? demoForex(tick) : market === 'commodities' ? demoCommodities(tick) : demoCrypto(tick, 60);
       return { data, version: `demo-${tick}`, status: { mode: 'demo', phase: 'ready', message: 'demo mode (simulated prices)', source: data.source, marketOpen: data.marketOpen } };
     }
     if (market === 'us' && this.us) {
@@ -111,6 +118,10 @@ export class Store {
     if (market === 'forex' && this.forex) {
       const data = this.forex.status.phase === 'loading' ? null : this.forex.marketData(now);
       return { data, version: `forex-${this.forex.version}`, status: forexStatus(this.forex.status, data) };
+    }
+    if (market === 'commodities' && this.commodities) {
+      const data = this.commodities.status.phase === 'loading' ? null : this.commodities.marketData(now);
+      return { data, version: `commodities-${this.commodities.version}`, status: commoditiesStatus(this.commodities.status, data) };
     }
     return { data: null, version: 'none', status: { mode: 'off', phase: 'off', message: 'no source' } };
   }
@@ -144,6 +155,14 @@ function cryptoStatus(s: CryptoStatus): MarketStatus {
 
 function forexStatus(s: ForexStatus, data: MarketData | null): MarketStatus {
   const message = s.phase === 'loading' ? 'loading spot FX and CME currency futures' : s.phase === 'error' ? s.lastError : null;
+  return {
+    mode: 'live', phase: s.phase, message, marketOpen: data?.marketOpen ?? s.marketOpen, sessionDate: data?.sessionDate ?? s.sessionDate,
+    source: data?.source ?? null, lastRefresh: s.lastRefresh, nextRefresh: s.nextRefresh, positioningWeek: s.positioningWeek,
+  };
+}
+
+function commoditiesStatus(s: CommoditiesStatus, data: MarketData | null): MarketStatus {
+  const message = s.phase === 'loading' ? 'loading metals, energy, grains, softs and livestock futures' : s.phase === 'error' ? s.lastError : null;
   return {
     mode: 'live', phase: s.phase, message, marketOpen: data?.marketOpen ?? s.marketOpen, sessionDate: data?.sessionDate ?? s.sessionDate,
     source: data?.source ?? null, lastRefresh: s.lastRefresh, nextRefresh: s.nextRefresh, positioningWeek: s.positioningWeek,

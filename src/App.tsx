@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toPng } from 'html-to-image';
 import { BRAND } from './config';
-import type { MarketId } from './data/types';
+import type { MarketData, MarketId } from './data/types';
+import { COMMODITIES, opensAt } from './data/commodities';
 import { useMarket, type MarketState } from './hooks/useMarket';
 import { buildFlow, shortDate, WINDOWS, type Flow, type WindowId } from './model/flow';
 import { boardText } from './model/report';
@@ -19,6 +20,7 @@ const MARKETS: Array<{ id: MarketId; label: string; long: string }> = [
   { id: 'us', label: 'US Stocks', long: 'US stocks' },
   { id: 'crypto', label: 'Crypto', long: 'Crypto perpetual futures' },
   { id: 'forex', label: 'Forex', long: 'Forex (currency pairs)' },
+  { id: 'commodities', label: 'Commodities', long: 'Commodity futures' },
 ];
 
 const read = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
@@ -215,10 +217,12 @@ export function App() {
               ? 'For crypto, the build-up label compares price with open interest (how many futures positions are open): long build-up = price up and new positions; short covering = price up as shorts close; short build-up = price down and new positions; long unwinding = price down as longs close.'
               : market === 'forex'
                 ? 'Spot currencies trade over the counter with no central volume, so for forex the build-up label compares each pair’s move with the volume of its CME currency futures against their usual pace for the time of day (crosses use both currencies’ futures). Sectors group pairs by their base currency, so a sector’s median shows how strong that currency is across its pairs. Support and resistance are volume shelves: the prices where the most futures volume traded.'
+                : market === 'commodities'
+                  ? 'Commodities are futures, so each one is read from its own contract: the price from the most-traded of the two nearest months, the volume from the busier month in each 5-minute bar. The build-up label compares the move with that volume against its usual pace for the time of the CME day (18:00 to 17:00 New York); no free source has intraday open interest, so volume stands in for it. The Day window runs from the previous settlement. Grains, softs and livestock trade shorter hours and join the board once they open. Support and resistance are volume shelves: the prices where the most contracts traded.'
                 : 'For stocks, the build-up label compares the move with relative volume (today’s volume against what the stock normally trades by this time). Support and resistance are the strikes with the most option open interest: the put wall below, the call wall above.'}
           </p>
           <p className="muted">
-            Data: {market === 'crypto' ? 'Binance, Bybit or Gate.io public market data; Deribit options for BTC and ETH.' : market === 'forex' ? 'Yahoo Finance spot rates and CME currency futures (futures about 10 minutes behind), and the CFTC’s weekly positioning report, fetched by your local server.' : 'Yahoo Finance 5-minute bars and Cboe delayed options, fetched by your local server. Prices can be a few minutes behind.'} For information only, not investment advice.
+            Data: {market === 'crypto' ? 'Binance, Bybit or Gate.io public market data; Deribit options for BTC and ETH.' : market === 'forex' ? 'Yahoo Finance spot rates and CME currency futures (futures about 10 minutes behind), and the CFTC’s weekly positioning report, fetched by your local server.' : market === 'commodities' ? 'Yahoo Finance 5-minute futures bars and settlements (CME Group: COMEX, NYMEX, CBOT, CME; and ICE Futures U.S.), which can be several minutes behind, and the CFTC’s weekly positioning report, fetched by your local server.' : 'Yahoo Finance 5-minute bars and Cboe delayed options, fetched by your local server. Prices can be a few minutes behind.'} For information only, not investment advice.
             {' '}Free and open source (MIT): <a href={BRAND.repoUrl} target="_blank" rel="noreferrer">{BRAND.repoUrl.replace('https://', '')}</a>.
             {' '}Board idea inspired by <a href="https://github.com/MrChartist/order-flow" target="_blank" rel="noreferrer">Order Flow</a> by Mr. Chartist (Indian F&amp;O).
           </p>
@@ -234,7 +238,7 @@ export function App() {
 function StatusBar({ market, state, now, timeZone }: { market: MarketId; state: MarketState; now: number; timeZone?: string }) {
   if (state.fallback) {
     const msg = state.via === 'demo' && state.fallback === 'no local server'
-      ? <>This is the <b>simulated demo market</b>. For live {market === 'us' ? 'S&P 500' : market === 'forex' ? 'forex' : 'crypto'} data, start the board with <code>npm start</code> (see the README).</>
+      ? <>This is the <b>simulated demo market</b>. For live {market === 'us' ? 'S&P 500' : market === 'forex' ? 'forex' : market === 'commodities' ? 'commodities' : 'crypto'} data, start the board with <code>npm start</code> (see the README).</>
       : state.fallback === 'demo requested'
         ? <>This is the <b>simulated demo market</b> (prices are made up). Remove <code>?demo</code> from the address for live data.</>
         : <>This is the <b>simulated demo market</b> because live data could not be loaded: {state.fallback.replace(/\.+$/, '')}.</>;
@@ -259,6 +263,19 @@ function StatusBar({ market, state, now, timeZone }: { market: MarketId; state: 
       </div>
     );
   }
+  if (market === 'commodities') {
+    const open = d.marketOpen;
+    const week = state.status?.positioningWeek;
+    const waiting = open ? notOpenYet(d) : '';
+    return (
+      <div className={`statusbar ${open ? 'open' : 'closed'}`}>
+        <span className="dot" />
+        {open ? <b>Market open</b> : <b>Market closed</b>}
+        <span>{open ? 'CME day' : 'closed, showing the last CME day'}: {d.sessionDate ? dayLabel(Date.parse(`${d.sessionDate}T16:00:00Z`), 'UTC') : ''} (from 18:00 New York), futures to {clock(d.asOf, timeZone)}</span>
+        <span className="muted">{d.assets.filter(a => a.symbol !== d.benchmark).length} of {COMMODITIES.length} markets{waiting ? ` · not open yet: ${waiting}` : ''} · {updated}{week ? ` · CFTC positioning, week to ${shortDate(week)}` : ''}</span>
+      </div>
+    );
+  }
   if (market === 'us') {
     const open = d.marketOpen;
     return (
@@ -280,6 +297,16 @@ function StatusBar({ market, state, now, timeZone }: { market: MarketId; state: 
   );
 }
 
+/** The markets that have not traded yet in this CME day, by the time they open: "SUGAR 03:30, CATTLE/FEEDER/HOGS 09:30 (New York)". */
+function notOpenYet(d: MarketData): string {
+  const present = new Set(d.assets.map(a => a.symbol));
+  const byTime = new Map<string, string[]>();
+  for (const c of COMMODITIES) if (!present.has(c.symbol)) byTime.set(opensAt(c), [...(byTime.get(opensAt(c)) ?? []), c.symbol]);
+  if (!byTime.size) return '';
+  const sinceSix = (hhmm: string) => (Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3)) - 18 * 60 + 1440) % 1440;
+  return `${[...byTime].sort((a, b) => sinceSix(a[0]) - sinceSix(b[0])).map(([time, symbols]) => `${symbols.join('/')} ${time}`).join(', ')} (New York)`;
+}
+
 function Loading({ market, state }: { market: MarketId; state: MarketState }) {
   const s = state.status;
   const share = s?.total ? Math.min(1, (s.loaded ?? 0) / s.total) : 0;
@@ -294,7 +321,7 @@ function Loading({ market, state }: { market: MarketId; state: MarketState }) {
       ) : (
         <>
           <div className="spinner" />
-          <p>{market === 'crypto' ? 'Reading the most-traded perpetual futures…' : market === 'forex' ? 'Reading spot FX and the CME currency futures…' : 'Connecting to the local server…'}</p>
+          <p>{market === 'crypto' ? 'Reading the most-traded perpetual futures…' : market === 'forex' ? 'Reading spot FX and the CME currency futures…' : market === 'commodities' ? 'Reading metals, energy, grains, softs and livestock futures…' : 'Connecting to the local server…'}</p>
         </>
       )}
     </div>

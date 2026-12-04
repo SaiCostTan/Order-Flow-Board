@@ -89,3 +89,13 @@ export async function fetchYahooBars(ticker: string, from: number, to: number, s
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=5m&period1=${Math.floor(from / 1000)}&period2=${Math.ceil(to / 1000)}`;
   return parseYahooChart(await getJson<YahooChart>(url, { stats, retries: 2 }));
 }
+
+/**
+ * Daily bars of the last couple of weeks. For a futures contract, the close of each finished day is
+ * the exchange's settlement price (the official close a daily change is measured from); the last
+ * bar is the day still trading.
+ */
+export async function fetchYahooDaily(ticker: string, stats?: RequestStats): Promise<Candle[]> {
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=1d&range=10d`;
+  return parseYahooChart(await getJson<YahooChart>(url, { stats, retries: 2 })).candles;
+}

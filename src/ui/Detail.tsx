@@ -52,7 +52,7 @@ export function Detail({ flow, asset: a, onClose, timeZone }: Props) {
           <div className="legend">
             <span><i className="sw sup" />Support {levelKind === 'options' ? '(put wall)' : levelKind === 'volume' ? '(volume shelf)' : ''}</span>
             <span><i className="sw res" />Resistance {levelKind === 'options' ? '(call wall)' : levelKind === 'volume' ? '(volume shelf)' : ''}</span>
-            {a.zone && <span><i className="sw zone" />Zone: where the most {isCrypto ? 'open interest was added' : a.fx ? 'futures volume traded' : 'volume traded'} with the move</span>}
+            {a.zone && <span><i className="sw zone" />Zone: where the most {isCrypto ? 'open interest was added' : a.fx || a.futures ? 'futures volume traded' : 'volume traded'} with the move</span>}
           </div>
         </div>
 
@@ -80,6 +80,10 @@ export function Detail({ flow, asset: a, onClose, timeZone }: Props) {
                 <dt>Futures volume</dt><dd>{a.rvol == null ? '—' : `${a.rvol.toFixed(2)}× usual`} <em>{compactUsd(a.fx.volumeUsd)}</em></dd>
                 <dt>Read from</dt><dd>{a.fx.volumeFrom.length ? `CME ${listWords(a.fx.volumeFrom)} futures` : '—'}</dd>
                 <dt>Hedge funds</dt><dd>{a.fx.positioning ? <>{a.fx.positioning.legs.map(l => `${l.currency} ${signedPct(l.netChangePct, 1)}`).join(' · ')} <em>wk to {shortDate(a.fx.positioning.weekTo)}</em></> : '—'}</dd>
+              </> : a.futures ? <>
+                <dt>Futures volume</dt><dd>{a.rvol == null ? '—' : `${a.rvol.toFixed(2)}× usual`} <em>{compactUsd(a.futures.volumeUsd)}</em></dd>
+                <dt>Contract</dt><dd>{a.futures.contract ? `${a.futures.contract}${a.futures.venue ? ` · ${a.futures.venue}` : ''}` : '—'}</dd>
+                <dt>Managed money</dt><dd>{a.futures.managedMoney ? <>{signedPct(a.futures.managedMoney.netChangePct, 1)} of OI <em>net {a.futures.managedMoney.netPct >= 0 ? 'long' : 'short'} {Math.abs(a.futures.managedMoney.netPct).toFixed(0)}% · wk to {shortDate(a.futures.managedMoney.weekTo)}</em></> : '—'}</dd>
               </> : <>
                 <dt>Relative volume</dt><dd>{a.rvol == null ? '—' : `${a.rvol.toFixed(2)}×`}</dd>
                 <dt>Call / put volume</dt><dd>{a.callPutRatio == null ? '—' : a.callPutRatio.toFixed(2)}</dd>

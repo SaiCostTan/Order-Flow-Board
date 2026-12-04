@@ -1,4 +1,5 @@
 import type { MarketId } from '../src/data/types';
+import { commoditySymbol } from '../src/data/commodities';
 import { BUILDUPS, WINDOWS, type BuildUpCode, type Side, type WindowId } from '../src/model/flow';
 import { assetJson, assetText, boardJson, boardText, type Filters } from '../src/model/report';
 import { UNIVERSES, universeDef, type UniverseId } from '../src/model/universe';
@@ -14,6 +15,7 @@ import type { Store } from './store';
  *   GET /api/flow/us?format=text            a plain-text brief for an AI chat
  *   GET /api/flow/us/NVDA                   one name, with its 5-minute candles
  *   GET /api/flow/forex/EURUSD              the same for a currency pair
+ *   GET /api/flow/commodities/GOLD          the same for a commodity (GC, GC=F and XAU work too)
  *   GET /api/market/us                      the raw market file the board draws
  */
 export interface ApiResponse {
@@ -25,7 +27,7 @@ export interface ApiResponse {
 
 export const VERSION = '2.0.0';
 
-const MARKETS: MarketId[] = ['us', 'crypto', 'forex'];
+const MARKETS: MarketId[] = ['us', 'crypto', 'forex', 'commodities'];
 const isMarket = (m: string): m is MarketId => (MARKETS as string[]).includes(m);
 
 function error(status: number, message: string, extra: Record<string, unknown> = {}): ApiResponse {
@@ -48,7 +50,7 @@ export function handleApi(path: string, query: URLSearchParams, store: Store, if
         version: VERSION,
         endpoints: {
           '/api/health': 'what is loaded and when it last refreshed',
-          '/api/flow/{us|crypto|forex}': 'the board: sectors, every name with its side, build-up, checks and levels',
+          '/api/flow/{us|crypto|forex|commodities}': 'the board: sectors, every name with its side, build-up, checks and levels',
           '/api/flow/{market}?side=bullish&minChecks=4&limit=10': 'filtered setups (also: buildUp, sector, fresh=true)',
           '/api/flow/{market}?format=text': 'a plain-text brief to paste into an AI chat',
           '/api/flow/{market}/{SYMBOL}': 'one name in full, with 5-minute candles',
@@ -73,7 +75,7 @@ export function handleApi(path: string, query: URLSearchParams, store: Store, if
   }
 
   const market = parts[1];
-  if ((parts[0] === 'market' || parts[0] === 'flow') && (!market || !isMarket(market))) return error(404, 'use /us, /crypto or /forex, e.g. /api/flow/us');
+  if ((parts[0] === 'market' || parts[0] === 'flow') && (!market || !isMarket(market))) return error(404, 'use /us, /crypto, /forex or /commodities, e.g. /api/flow/us');
 
   if (parts[0] === 'market' && market && isMarket(market)) {
     const snap = store.snapshot(market);
@@ -100,7 +102,10 @@ export function handleApi(path: string, query: URLSearchParams, store: Store, if
 
     if (parts[2]) {
       // Forex pairs are often written EUR/USD, eur-usd or EURUSD=X.
-      const symbol = market === 'forex' ? parts.slice(2).join('').toUpperCase().replace(/=X$/, '').replace(/[^A-Z]/g, '') : parts[2].toUpperCase();
+      // Commodities are written GOLD, gold, GC, GC=F, GCG27.CMX or XAU/USD.
+      const symbol = market === 'forex' ? parts.slice(2).join('').toUpperCase().replace(/=X$/, '').replace(/[^A-Z]/g, '')
+        : market === 'commodities' ? commoditySymbol(parts.slice(2).join('/')) ?? parts.slice(2).join('/').toUpperCase()
+          : parts[2].toUpperCase();
       const asset = flow.assets.find(a => a.symbol === symbol) ?? store.flow(market, windowId, 'all' as UniverseId)?.flow.assets.find(a => a.symbol === symbol);
       if (!asset) return error(404, `${symbol} is not on the ${market} board`);
       return text ? { status: 200, body: assetText(asset, flow), text: true } : { status: 200, body: { ...meta, window: windowId, asOf: new Date(flow.asOf).toISOString(), ...assetJson(asset, true) } };

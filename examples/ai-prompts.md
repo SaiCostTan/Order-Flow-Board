@@ -23,6 +23,8 @@ The answers are only as good as the readings, and readings are not advice. Use t
 - Which sector has the most names with heavy buying but the smallest median move? (Possible early strength.)
 - On the forex board, which currency is strongest and which is weakest today? Which pairs between those two have heavy futures volume behind the move?
 - Which forex pairs moved against the dollar index while hedge funds were positioned their way? (Read the dollar and hedge-funds checks.)
+- On the commodities board, which sector leads today? Is gold's move backed by heavy futures volume and by managed money?
+- Which commodities are sold on heavy volume while the dollar falls? (They are moving against the usual pull of the dollar.)
 
 ## Go deeper on one name
 

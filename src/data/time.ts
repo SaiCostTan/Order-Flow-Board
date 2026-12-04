@@ -111,4 +111,21 @@ export function lastFxDay(at: number): { date: string; open: number; close: numb
   return { date, ...fxSessionOf(date) };
 }
 
+/*
+ * The CME day. Futures on CME Globex (metals, energy, grains, livestock) and ICE US (softs) trade from
+ * 18:00 New York the evening before to 17:00, with an hour's break, Sunday evening to Friday. Nothing
+ * trades between 17:00 and 18:00, so a bar falls on the same date as the FX day (`fxDateOf`) would give it.
+ */
+
+/** A CME day's open (18:00 New York the evening before) and close (17:00 New York on the date). */
+export const cmeSessionOf = (date: string) => ({ open: nyTime(addDays(date, -1), 18, 0), close: nyTime(date, 17, 0) });
+
+/** The CME day open at `at`; during the daily break, the day that just closed; over the weekend, the Friday before. */
+export function lastCmeDay(at: number): { date: string; open: number; close: number } {
+  let { date } = lastFxDay(at);
+  // From 17:00 to 18:00 the FX day has turned but Globex has not opened yet.
+  if (at < cmeSessionOf(date).open) date = lastFxDay(cmeSessionOf(date).open - 61 * MIN).date;
+  return { date, ...cmeSessionOf(date) };
+}
+
 export const floorTo = (t: number, step: number) => Math.floor(t / step) * step;

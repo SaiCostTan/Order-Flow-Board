@@ -136,6 +136,7 @@ describe('settings', () => {
     expect(cfg.crypto.count).toBe(150); // capped
     expect(cfg.us.optionsTop).toBe(100);
     expect(cfg.forex).toMatchObject({ enabled: true, refreshMinutes: 2, positioning: true });
+    expect(cfg.commodities).toMatchObject({ enabled: true, refreshMinutes: 2, positioning: true });
   });
 
   it('turns the forex board off on request', () => {
@@ -145,6 +146,15 @@ describe('settings', () => {
     expect(store.forex).toBeNull();
     expect(store.snapshot('forex').status).toMatchObject({ mode: 'off', message: 'the forex board is turned off in the settings' });
     expect(store.snapshot('us').status.mode).toBe('demo');
+  });
+
+  it('turns the commodities board off on request, and reads its settings from the environment', () => {
+    const cfg = loadConfig({ FLOW_COMMODITIES: '0', FLOW_COMMODITIES_REFRESH_MINUTES: '5' }, '/nonexistent/flow.config.json');
+    expect(cfg.commodities).toMatchObject({ enabled: false, refreshMinutes: 5 });
+    const store = new Store({ ...cfg, demo: true }, () => {});
+    expect(store.commodities).toBeNull();
+    expect(store.snapshot('commodities').status).toMatchObject({ mode: 'off', message: 'the commodities board is turned off in the settings' });
+    expect(store.snapshot('forex').status.mode).toBe('demo');
   });
 });
 
@@ -214,13 +224,49 @@ describe('API', () => {
     expect(h.markets.forex).toMatchObject({ mode: 'demo', names: 32 });
   });
 
-  it('leaves the US and crypto answers as they were', () => {
+  it('serves the commodities board, its brief and a commodity however it is written', () => {
+    // Mid-morning in New York on an ordinary Wednesday: every market, livestock included, has opened, whenever the suite runs.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.parse('2026-11-18T15:00:00Z'));
+    const board = get('/api/flow/commodities').body as { market: string; window: string; benchmark: { symbol: string }; counts: { total: number }; sectors: Array<{ name: string }> };
+    expect(board.market).toBe('commodities');
+    expect(board.window).toBe('day');
+    expect(board.benchmark.symbol).toBe('DXY');
+    expect(board.counts.total).toBe(23); // the default list: everything, with the dollar index
+    expect(board.sectors.map(s => s.name)).toEqual(expect.arrayContaining(['Metals', 'Energy', 'Grains', 'Softs', 'Livestock']));
+    expect((get('/api/flow/commodities?universe=majors').body as { counts: { total: number } }).counts.total).toBe(10);
+    expect(get('/api/flow/commodities?universe=top50').status).toBe(400);
+    expect(get('/api/flow/commodities?window=24h').status).toBe(400);
+    for (const w of ['day', '4h', '1h']) expect(get(`/api/flow/commodities?window=${w}`).status).toBe(200);
+    expect(String(get('/api/flow/commodities?format=text').body)).toContain('GLOBAL ORDER FLOW: COMMODITIES');
+    for (const written of ['GOLD', 'gold', 'GC', 'GC=F', 'GCG27.CMX', 'XAU', 'XAU%2FUSD']) {
+      expect((get(`/api/flow/commodities/${written}`).body as { symbol: string }).symbol).toBe('GOLD');
+    }
+    const oil = get('/api/flow/commodities/crude%20oil').body as { symbol: string; contract: string; futuresVolumeUsd: number; managedMoney: unknown; candles: unknown[] };
+    expect(oil.symbol).toBe('WTI');
+    expect(oil.contract).toBe('CLZ26 (NYMEX)'); // on 18 Nov, December crude is still the nearer month
+    expect(oil.futuresVolumeUsd).toBeGreaterThan(0);
+    expect(oil.managedMoney).not.toBeNull();
+    expect(oil.candles.length).toBeGreaterThan(100);
+    expect((get('/api/flow/commodities/CATTLE?universe=majors').body as { symbol: string }).symbol).toBe('CATTLE'); // outside the list, still found
+    expect(get('/api/flow/commodities/NVDA').status).toBe(404);
+    expect(String(get('/api/flow/commodities/HOGS?format=text').body)).toContain('a mostly US market');
+    const setups = get('/api/flow/commodities?sector=metals&limit=5').body as { results: Array<{ sector: string }> };
+    for (const r of setups.results) expect(r.sector).toBe('Metals');
+    const h = get('/api/health').body as { markets: { commodities: { mode: string; names: number } } };
+    expect(h.markets.commodities).toMatchObject({ mode: 'demo', names: 23 });
+  });
+
+  it('leaves the US, crypto and forex answers as they were', () => {
     const us = get('/api/flow/us/NVDA').body as Record<string, unknown>;
-    expect(us).not.toHaveProperty('volumeFrom');
-    expect(us).not.toHaveProperty('hedgeFunds');
+    for (const key of ['volumeFrom', 'hedgeFunds', 'contract', 'futuresVolumeUsd', 'managedMoney']) expect(us).not.toHaveProperty(key);
+    const eu = get('/api/flow/forex/EURUSD').body as Record<string, unknown>;
+    expect(eu).toHaveProperty('hedgeFunds');
+    expect(eu).not.toHaveProperty('managedMoney');
     const api = get('/api').body as { parameters: { window: Record<string, string[]>; universe: Record<string, string[]> } };
-    expect(api.parameters.window).toEqual({ us: ['day', '1h', '15m'], crypto: ['24h', '4h', '1h'], forex: ['day', '4h', '1h'] });
+    expect(api.parameters.window).toEqual({ us: ['day', '1h', '15m'], crypto: ['24h', '4h', '1h'], forex: ['day', '4h', '1h'], commodities: ['day', '4h', '1h'] });
     expect(api.parameters.universe.crypto).toEqual(['top20', 'top40', 'top80']);
+    expect(api.parameters.universe.commodities).toEqual(['majors', 'all']);
   });
 
   it('answers a malformed address with 400 instead of failing', () => {

@@ -159,13 +159,14 @@ export function assembleForex(input: ForexInput): MarketData | null {
 }
 
 /**
- * The usual futures volume of each 5-minute slot of the FX day, over the last four ordinary days.
+ * The usual futures volume of each 5-minute slot of the FX day (or, given `sessionOf`, the CME day),
+ * over the last four ordinary days.
  * A holiday or half day (under half a typical day's volume) is left out: it would make every
  * day after it look heavy.
  */
-export function usualPace(priorDates: string[], volAt: (t: number) => number): number[] | undefined {
+export function usualPace(priorDates: string[], volAt: (t: number) => number, sessionOf: (date: string) => { open: number; close: number } = fxSessionOf): number[] | undefined {
   const days = priorDates.slice(-(PRIOR_DAYS_FOR_VOLUME + 2)).map(date => {
-    const { open, close } = fxSessionOf(date);
+    const { open, close } = sessionOf(date);
     const slots = new Array<number>(FX_SLOTS).fill(0);
     for (let s = 0; s < FX_SLOTS; s++) {
       const t = open + s * BAR;
