@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseConstituents, parseCsv, yahooSymbol } from './us/sp500';
 import { parseYahooChart } from './us/yahoo';
 import { cboeSymbol, parseCboeChain } from './us/cboe';
@@ -154,6 +154,7 @@ describe('API', () => {
     const url = new URL(path, 'http://x');
     return handleApi(url.pathname, url.searchParams, store, ifNoneMatch);
   };
+  afterEach(() => vi.useRealTimers());
 
   it('lists the endpoints and reports health', () => {
     expect(get('/api').status).toBe(200);
@@ -186,6 +187,9 @@ describe('API', () => {
   });
 
   it('serves the forex board, its brief and a pair however it is written', () => {
+    // Mid-morning in New York on an ordinary Wednesday: the FX day already has 17 hours of bars, whenever the suite runs.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.parse('2026-11-18T15:00:00Z'));
     const board = get('/api/flow/forex').body as { market: string; benchmark: { symbol: string }; counts: { total: number }; sectors: Array<{ name: string }> };
     expect(board.market).toBe('forex');
     expect(board.benchmark.symbol).toBe('DXY');
