@@ -342,7 +342,7 @@ function Element({ p, maxMove, focus, onHover, onPick, side }: { p: Placed; maxM
 
   if (p.slot === 'tile') {
     return (
-      <div className={`tile ${cls}${a.isBenchmark ? ' benchmark' : ''}`} title={a.isBenchmark ? `${a.symbol}, the benchmark` : undefined} style={{ ...style, ['--k' as string]: (0.1 + intensity * 0.9).toFixed(3) }} {...handlers}>
+      <div className={`tile ${cls}${a.isBenchmark ? ' benchmark' : ''}${a.fx ? ' pair' : ''}`} title={a.isBenchmark ? `${a.symbol}, the benchmark` : undefined} style={{ ...style, ['--k' as string]: (0.1 + intensity * 0.9).toFixed(3) }} {...handlers}>
         <span className="top"><b>{a.symbol}</b><span className="pct">{tilePct(a.changePct)}</span></span>
         <span className="bu"><i className={a.buildUp.fresh ? 'fill' : 'ring'} />{SHORT_BUILDUP[a.buildUp.code]}</span>
       </div>
