@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { toPng } from 'html-to-image';
 import { BRAND } from './config';
 import type { MarketData, MarketId } from './data/types';
-import { COMMODITIES, opensAt } from './data/commodities';
+import { CMD_BENCHMARK, COMMODITIES, opensAt } from './data/commodities';
 import { useMarket, type MarketState } from './hooks/useMarket';
 import { buildFlow, shortDate, WINDOWS, type Flow, type WindowId } from './model/flow';
 import { boardText } from './model/report';
@@ -10,6 +10,7 @@ import { selectUniverse, UNIVERSES, universeDef, type UniverseId } from './model
 import { Board } from './ui/Board';
 import { Detail } from './ui/Detail';
 import { MobileBoard } from './ui/MobileBoard';
+import { Quotes } from './ui/Quotes';
 import { Search } from './ui/Search';
 import { H, W } from './ui/geometry';
 import { clock, dayLabel, zoneName } from './ui/format';
@@ -22,6 +23,9 @@ const MARKETS: Array<{ id: MarketId; label: string; long: string }> = [
   { id: 'forex', label: 'Forex', long: 'Forex (currency pairs)' },
   { id: 'commodities', label: 'Commodities', long: 'Commodity futures' },
 ];
+
+/** The commodity prices shown above the board: the majors, then the dollar index. */
+const HEADLINE_COMMODITIES = [...COMMODITIES.filter(c => c.group === 'major').map(c => c.symbol), CMD_BENCHMARK];
 
 const read = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
 const write = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* private mode */ } };
@@ -190,6 +194,7 @@ export function App() {
         </header>
 
         <StatusBar market={market} state={state} now={now} timeZone={timeZone} />
+        {flow && market === 'commodities' && <Quotes flow={flow} symbols={HEADLINE_COMMODITIES} onPick={setPinned} />}
 
         <main>
           {!flow && <Loading market={market} state={state} />}

@@ -85,6 +85,7 @@ Works on Windows, macOS and Linux.
 |---|---|
 | **Top bar** | Pick the market (US Stocks / Crypto / Forex / Commodities), the time window, and the list (Top 50 / Top 100 / S&P 500 / All). Search any ticker with the search box (or press `/`). |
 | **Status bar** | Whether the market is open, which session (or FX or CME day) you're seeing, which commodities have not opened yet, and when the data last updated. On weekends it shows the last session. |
+| **Prices** (commodities) | The headline prices, whichever way they moved: gold, silver, copper, WTI, Brent, natural gas, corn, wheat, soybeans and the dollar index, each with its move over the window. Click one for the full reading. (On the board itself, only the big cards show a price.) |
 | **Spread strip** | Every name as a dot, placed by its move: the shape of the market at a glance. The diamond is the benchmark (SPY for stocks, BTC for crypto, DXY for forex and commodities). |
 | **Sectors** (left) | Each sector's middle move, the best on top. The thin bar under each shows how many of its names are up (green), flat (grey) or down (red). Hover a sector to light up its names. |
 | **Chart** | Each name's move through the window, starting from 0%. The five biggest movers on each side are bold and labelled; the dotted line is the benchmark. |
