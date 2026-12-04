@@ -187,6 +187,9 @@ describe('API', () => {
   });
 
   it('serves one name with candles, and says clearly what is wrong', () => {
+    // Early afternoon in New York on an ordinary Wednesday: the US session already has hours of bars, whenever the suite runs.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.parse('2026-11-18T18:00:00Z'));
     const nvda = get('/api/flow/us/nvda').body as { symbol: string; candles: unknown[] };
     expect(nvda.symbol).toBe('NVDA');
     expect(nvda.candles.length).toBeGreaterThan(10);
