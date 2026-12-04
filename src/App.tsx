@@ -218,7 +218,7 @@ export function App() {
                 : 'For stocks, the build-up label compares the move with relative volume (today’s volume against what the stock normally trades by this time). Support and resistance are the strikes with the most option open interest: the put wall below, the call wall above.'}
           </p>
           <p className="muted">
-            Data: {market === 'crypto' ? 'Binance, Bybit or OKX public market data; Deribit options for BTC and ETH.' : market === 'forex' ? 'Yahoo Finance spot rates and CME currency futures (futures about 10 minutes behind), and the CFTC’s weekly positioning report, fetched by your local server.' : 'Yahoo Finance 5-minute bars and Cboe delayed options, fetched by your local server. Prices can be a few minutes behind.'} For information only, not investment advice.
+            Data: {market === 'crypto' ? 'Binance, Bybit or Gate.io public market data; Deribit options for BTC and ETH.' : market === 'forex' ? 'Yahoo Finance spot rates and CME currency futures (futures about 10 minutes behind), and the CFTC’s weekly positioning report, fetched by your local server.' : 'Yahoo Finance 5-minute bars and Cboe delayed options, fetched by your local server. Prices can be a few minutes behind.'} For information only, not investment advice.
             {' '}Free and open source (MIT): <a href={BRAND.repoUrl} target="_blank" rel="noreferrer">{BRAND.repoUrl.replace('https://', '')}</a>.
             {' '}Board idea inspired by <a href="https://github.com/MrChartist/order-flow" target="_blank" rel="noreferrer">Order Flow</a> by Mr. Chartist (Indian F&amp;O).
           </p>
